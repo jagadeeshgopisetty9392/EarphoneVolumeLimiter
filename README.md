@@ -2,6 +2,8 @@
 
 A small Windows app that protects your ears.
 
+> **Works only on Windows (Windows 10 and Windows 11).** It does not work on Mac, Linux, Android or iPhone.
+
 - When you use **earphones or headphones**, it stops the volume from going above a limit you choose (default **30%**).
 - When you use your **laptop speakers**, there is **no limit**.
 - It runs quietly as a small headphone icon on the taskbar and starts by itself when Windows starts.
