@@ -17,6 +17,11 @@ $vbsPath   = Join-Path $appDir "start.vbs"
 $cfgPath   = Join-Path $appDir "settings.json"
 $startLnk  = Join-Path ([Environment]::GetFolderPath('Startup')) "Earphone Volume Limiter.lnk"
 $deskLnk   = Join-Path ([Environment]::GetFolderPath('Desktop')) "Earphone Volume Limiter.lnk"
+$wscript   = Join-Path $env:WINDIR "System32\wscript.exe"
+$runKey    = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+$runName   = 'EarphoneVolumeLimiter'
+$taskName  = 'EarphoneVolumeLimiter'
+$approved  = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved'
 
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
@@ -62,6 +67,62 @@ function New-Shortcut($lnkPath) {
   $s.Save()
 }
 
+# ---------------- Start with Windows ----------------
+# Two ways, so it still starts if one of them is blocked:
+#  1) the "Run" entry in the registry (shown in Task Manager > Startup apps)
+#  2) a scheduled task that runs 20 seconds after you log in
+# Only one copy can run at a time, so the second one just closes.
+function Set-AutoStart([bool]$on) {
+  # The older version used a Startup-folder shortcut. Replace it.
+  if (Test-Path $startLnk) { Remove-Item $startLnk -Force -ErrorAction SilentlyContinue }
+  if ($on) {
+    try {
+      Set-ItemProperty -Path $runKey -Name $runName -Value ('"' + $wscript + '" "' + $vbsPath + '"')
+      # If it was switched off in Task Manager > Startup apps, switch it back on
+      Remove-ItemProperty -Path "$approved\Run" -Name $runName -ErrorAction SilentlyContinue
+      Remove-ItemProperty -Path "$approved\StartupFolder" -Name (Split-Path $startLnk -Leaf) -ErrorAction SilentlyContinue
+    } catch { }
+    try {
+      $act = New-ScheduledTaskAction -Execute $wscript -Argument ('"' + $vbsPath + '"') -WorkingDirectory $appDir
+      $trg = New-ScheduledTaskTrigger -AtLogOn -User ([Security.Principal.WindowsIdentity]::GetCurrent().Name)
+      $trg.Delay = 'PT20S'
+      $set = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew
+      Register-ScheduledTask -TaskName $taskName -Action $act -Trigger $trg -Settings $set -Force | Out-Null
+    } catch { }
+  } else {
+    Remove-ItemProperty -Path $runKey -Name $runName -ErrorAction SilentlyContinue
+    try { Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction Stop } catch { }
+  }
+}
+
+# =================== STATUS MODE (Status.bat) ===================
+if ($env:EL_MODE -eq 'status') {
+  function Show($ok, $text) { if ($ok) { Write-Host "  [OK]      $text" -ForegroundColor Green } else { Write-Host "  [PROBLEM] $text" -ForegroundColor Red } }
+  Write-Host ""
+  Write-Host "Earphone Volume Limiter - status check"
+  Write-Host "--------------------------------------"
+  Show (Test-Path $installed) "Installed in $appDir"
+  $running = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*EarphoneLimiter.ps1*' -and $_.ProcessId -ne $PID }).Count -gt 0
+  Show $running "Running now"
+  Show ([bool]$cfg.AutoStart) "'Start with Windows' is ticked in the menu"
+  $run = (Get-ItemProperty -Path $runKey -ErrorAction SilentlyContinue).$runName
+  Show ([bool]$run) "Startup entry in the registry"
+  $ap = (Get-ItemProperty -Path "$approved\Run" -ErrorAction SilentlyContinue).$runName
+  Show (-not ($ap -and $ap[0] -ne 2)) "Not switched off in Task Manager > Startup apps"
+  $task = Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
+  Show ([bool]$task -and $task.State -ne 'Disabled') "Scheduled task (runs 20 seconds after login)"
+  $wsh = $true
+  foreach ($k in 'HKCU:\Software\Microsoft\Windows Script Host\Settings', 'HKLM:\Software\Microsoft\Windows Script Host\Settings') {
+    $v = (Get-ItemProperty -Path $k -ErrorAction SilentlyContinue).Enabled
+    if ($null -ne $v -and "$v" -eq '0') { $wsh = $false }
+  }
+  Show $wsh "Windows Script Host is allowed (needed to start hidden)"
+  Write-Host ""
+  Write-Host "If anything says PROBLEM, double-click Start.bat again, then run this check again."
+  Write-Host ""
+  exit
+}
+
 # =================== INSTALL MODE (Start.bat) ===================
 if ($env:EL_MODE -ne 'run') {
   try {
@@ -78,7 +139,7 @@ if ($env:EL_MODE -ne 'run') {
       'sh.Environment("Process")("EL_MODE") = "run"',
       ('sh.Run "powershell.exe -STA -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""' + $installed + '""", 0, False')
     ) | Set-Content -LiteralPath $vbsPath -Encoding ASCII
-    if ($cfg.AutoStart) { New-Shortcut $startLnk }
+    Set-AutoStart ([bool]$cfg.AutoStart)
     New-Shortcut $deskLnk
     Save-Cfg
     # Stop any copy that is already running (so the new one takes over)
@@ -231,7 +292,7 @@ $script:notifyItem.add_Click({ $cfg.Notify = -not $cfg.Notify; Save-Cfg; Update-
 $script:autoItem = New-Object System.Windows.Forms.ToolStripMenuItem "Start with Windows"
 $script:autoItem.add_Click({
   $cfg.AutoStart = -not $cfg.AutoStart
-  try { if ($cfg.AutoStart) { New-Shortcut $startLnk } elseif (Test-Path $startLnk) { Remove-Item $startLnk -Force } } catch { }
+  Set-AutoStart ([bool]$cfg.AutoStart)
   Save-Cfg; Update-Tray
 })
 [void]$menu.Items.Add($script:autoItem)

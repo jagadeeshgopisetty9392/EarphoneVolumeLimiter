@@ -72,6 +72,7 @@ Your settings are saved and remembered after a restart.
 |------|--------------|
 | `Start.bat` | Installs (or updates) the app and starts it. Double-click once. |
 | `Stop.bat` | Stops the app right now. It will start again next time Windows starts. |
+| `Status.bat` | Checks if the app is installed, running and set to start with Windows. |
 | `Uninstall.bat` | Removes the app completely. |
 | `EarphoneLimiter.ps1` | The main program. Do not open it directly; use `Start.bat`. |
 | `README_Telugu.txt` | Instructions in Telugu. |
@@ -89,6 +90,14 @@ Double-click **`Uninstall.bat`**. It stops the app and removes it, its shortcuts
 ---
 
 ## Problems?
+
+**It does not start by itself after I restart the laptop.**
+1. Double-click `Start.bat` once more. This sets up auto-start again (version from December 2026 and newer uses two ways to start, so it is more reliable).
+2. Double-click `Status.bat`. Every line should say **[OK]**. If a line says **[PROBLEM]**, see below.
+3. Open **Task Manager** (Ctrl + Shift + Esc), go to **Startup apps**, find **EarphoneVolumeLimiter** and make sure it says **Enabled**.
+4. After a restart, wait about 30 seconds. Then check the **^** arrow near the clock, because the icon may be hidden there.
+
+If "Windows Script Host" shows PROBLEM, your school or office may have blocked it. The app cannot start hidden then.
 
 **I can't see the icon.**
 Click the small **^** arrow on the taskbar near the clock. Drag the headphone icon down onto the taskbar.
